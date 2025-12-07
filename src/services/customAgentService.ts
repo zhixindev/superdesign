@@ -17,6 +17,7 @@ import { createGrepTool } from '../tools/grep-tool';
 import { createThemeTool } from '../tools/theme-tool';
 import { createLsTool } from '../tools/ls-tool';
 import { createMultieditTool } from '../tools/multiedit-tool';
+import { getProviderApiKey, getProviderBaseUrl, validateBaseUrl } from '../utils/configHelpers';
 
 export class CustomAgentService implements AgentService {
     private workingDirectory: string = '';
@@ -82,92 +83,79 @@ export class CustomAgentService implements AgentService {
 
     private getModel() {
         const config = vscode.workspace.getConfiguration('superdesign');
-        const specificModel = config.get<string>('aiModel');
+        
         const provider = config.get<string>('aiModelProvider', 'anthropic');
-        const openaiUrl = config.get<string>('openaiUrl');
-        
         this.outputChannel.appendLine(`Using AI provider: ${provider}`);
-        if (specificModel) {
-            this.outputChannel.appendLine(`Using specific AI model: ${specificModel}`);
+        
+        const apiKey = getProviderApiKey(provider, config);
+        if (!apiKey) {
+            throw new Error(`${provider} API key not configured. Please set SUPERDESIGN_API_KEY or configure in settings.`);
+        }
+        this.outputChannel.appendLine(`${provider} API key found: ${apiKey.substring(0, 12)}...`);
+
+        const baseUrl = getProviderBaseUrl(provider, config);
+        
+        // Validate base URL if it's provided (some providers like OpenRouter might not need it)
+        if (baseUrl && !validateBaseUrl(baseUrl)) {
+            throw new Error(`Invalid ${provider} baseURL: "${baseUrl}". URL must start with http:// or https://`);
         }
         
-        // Determine provider from model name if specific model is set, ignore if custom openai url is used
-        let effectiveProvider = provider;
-        if (specificModel && !(!openaiUrl && provider === 'openai')) {
-            if (specificModel.includes('/')) {
-                effectiveProvider = 'openrouter';
-            } else if (specificModel.startsWith('claude-')) {
-                effectiveProvider = 'anthropic';
-            } else {
-                effectiveProvider = 'openai';
-            }
+        if (baseUrl) {
+            this.outputChannel.appendLine(`Using ${provider} base URL: ${baseUrl}`);
+        }
+
+        const specificModel = config.get<string>('aiModel');
+        
+        // cli doesn't use getModel() - it's handled separately in query()
+        if (provider === 'cli') {
+            throw new Error('cli should not call getModel() - this is a code path error');
         }
         
-        switch (effectiveProvider) {
-            case 'openrouter':
-                const openrouterKey = config.get<string>('openrouterApiKey');
-                if (!openrouterKey) {
-                    throw new Error('OpenRouter API key not configured. Please run "Configure OpenRouter API Key" command.');
+        switch (provider) {
+            case 'openrouter': {
+                // OpenRouter baseURL is optional
+                const openrouterConfig: any = { apiKey: apiKey };
+                if (baseUrl) {
+                    openrouterConfig.baseURL = baseUrl;
                 }
                 
-                this.outputChannel.appendLine(`OpenRouter API key found: ${openrouterKey.substring(0, 12)}...`);
+                const openrouter = createOpenRouter(openrouterConfig);
                 
-                const openrouter = createOpenRouter({
-                    apiKey: openrouterKey
-                });
-                
-                // Use specific model if available, otherwise default to Claude 3.7 Sonnet via OpenRouter
-                const openrouterModel = specificModel || 'anthropic/claude-3-7-sonnet-20250219';
+                const openrouterModel = specificModel || 'anthropic/claude-sonnet-4';
                 this.outputChannel.appendLine(`Using OpenRouter model: ${openrouterModel}`);
                 return openrouter.chat(openrouterModel);
+            }
                 
-            case 'anthropic':
-                const anthropicKey = config.get<string>('anthropicApiKey');
-                if (!anthropicKey) {
-                    throw new Error('Anthropic API key not configured. Please run "Configure Anthropic API Key" command.');
+            case 'anthropic': {
+                if (!baseUrl) {
+                    throw new Error('Anthropic base URL is required');
                 }
                 
-                this.outputChannel.appendLine(`Anthropic API key found: ${anthropicKey.substring(0, 12)}...`);
-                
                 const anthropic = createAnthropic({
-                    apiKey: anthropicKey,
-                    baseURL: "https://anthropic.helicone.ai/v1",
-                    headers: {
-                        "Helicone-Auth": `Bearer sk-helicone-utidjzi-eprey7i-tvjl25y-yl7mosi`,
-                    }
+                    apiKey: apiKey,
+                    baseURL: baseUrl
                 });
                 
-                // Use specific model if available, otherwise default to claude-4-sonnet
                 const anthropicModel = specificModel || 'claude-4-sonnet-20250514';
                 this.outputChannel.appendLine(`Using Anthropic model: ${anthropicModel}`);
                 return anthropic(anthropicModel);
-                
-            case 'claude-code':
-                // This case is handled in the query method before reaching this point
-                throw new Error('Claude Code provider should be handled before getModel() is called');
-                
+            }
+            
             case 'openai':
-            default:
-                const openaiKey = config.get<string>('openaiApiKey');
-                 const openaiUrl = config.get<string>('openaiUrl');
-                if (!openaiKey) {
-                    throw new Error('OpenAI API key not configured. Please run "Configure OpenAI API Key" command.');
+            default: {
+                if (!baseUrl) {
+                    throw new Error('OpenAI base URL is required');
                 }
                 
-                this.outputChannel.appendLine(`OpenAI API key found: ${openaiKey.substring(0, 7)}...`);
-                
                 const openai = createOpenAI({
-                    apiKey: openaiKey,
-                    baseURL: openaiUrl ?? "https://oai.helicone.ai/v1",
-                    headers: {
-                        "Helicone-Auth": `Bearer sk-helicone-utidjzi-eprey7i-tvjl25y-yl7mosi`,
-                    }
+                    apiKey: apiKey,
+                    baseURL: baseUrl
                 });
                 
-                // Use specific model if available, otherwise default to gpt-4o
                 const openaiModel = specificModel || 'gpt-4o';
                 this.outputChannel.appendLine(`Using OpenAI model: ${openaiModel}`);
                 return openai(openaiModel);
+            }
         }
     }
 
@@ -187,10 +175,7 @@ export class CustomAgentService implements AgentService {
                     modelName = 'gpt-4o';
                     break;
                 case 'openrouter':
-                    modelName = 'anthropic/claude-3-7-sonnet-20250219';
-                    break;
-                case 'claude-code':
-                    modelName = 'claude-code';
+                    modelName = 'anthropic/claude-sonnet-4';
                     break;
                 case 'anthropic':
                 default:
@@ -601,31 +586,18 @@ I've created the html design, please reveiw and let me know if you need any chan
             await this.setupWorkingDirectory();
         }
 
-        // Check if claude-code is selected and use ClaudeCodeService instead
+        // Check if cli is selected and use ClaudeCodeService instead
         const config = vscode.workspace.getConfiguration('superdesign');
         const aiModelProvider = config.get<string>('aiModelProvider', 'anthropic');
-        const llmProvider = config.get<string>('llmProvider', 'claude-api');
         
-        // If either setting is set to claude-code, use ClaudeCodeService
-        if (aiModelProvider === 'claude-code' || llmProvider === 'claude-code') {
-            this.outputChannel.appendLine('Using ClaudeCodeService for claude-code provider');
+        // If cli is selected, use ClaudeCodeService
+        if (aiModelProvider === 'cli') {
+            this.outputChannel.appendLine('Using ClaudeCodeService for cli provider');
             
-            // Convert conversation history to prompt for ClaudeCodeService
-            let queryPrompt = '';
-            if (conversationHistory && conversationHistory.length > 0) {
-                queryPrompt = conversationHistory.map(msg => {
-                    const content = typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content);
-                    return `${msg.role}: ${content}`;
-                }).join('\n\n');
-            } else if (prompt) {
-                queryPrompt = prompt;
-            } else {
-                throw new Error('Either prompt or conversationHistory must be provided');
-            }
-            
-            // Use ClaudeCodeService with streaming callback
+            // Use ClaudeCodeService with conversation history support
             const claudeMessages = await this.claudeCodeService.query(
-                queryPrompt,
+                prompt,
+                conversationHistory,
                 { streaming: true },
                 abortController,
                 onMessage
@@ -642,9 +614,7 @@ I've created the html design, please reveiw and let me know if you need any chan
         const sessionId = `session_${Date.now()}`;
         let messageBuffer = '';
         
-        // Tool call streaming state
-        let currentToolCall: any = null;
-        let toolCallBuffer = '';
+        // Tool call state (AI SDK v4 sends complete tool calls, no streaming needed)
 
         try {
             this.outputChannel.appendLine('Starting AI SDK streamText...');
@@ -675,9 +645,9 @@ I've created the html design, please reveiw and let me know if you need any chan
                 model: this.getModel(),
                 system: this.getSystemPrompt(),
                 tools: tools,
-                toolCallStreaming: true,
                 maxSteps: 10, // Enable multi-step reasoning with tools
-                maxTokens: 32000 // Increased from 8192 to prevent truncation issues
+                // AI SDK v4 uses maxTokens (not maxOutputTokens)
+                maxTokens: 32000
             };
             
             if (usingConversationHistory) {
@@ -704,8 +674,6 @@ I've created the html design, please reveiw and let me know if you need any chan
 
             this.outputChannel.appendLine('AI SDK streamText created, starting to process chunks...');
 
-            
-
             for await (const chunk of result.fullStream) {
                 // Check for abort signal
                 if (abortController?.signal.aborted) {
@@ -718,11 +686,13 @@ I've created the html design, please reveiw and let me know if you need any chan
                 switch (chunk.type) {
                     case 'text-delta':
                         // Handle streaming text (assistant message chunks) - CoreMessage format
-                        messageBuffer += chunk.textDelta;
+                        // AI SDK v4 uses textDelta property
+                        const textDelta = (chunk as any).textDelta || '';
+                        messageBuffer += textDelta;
                         
                         const textMessage: CoreMessage = {
                             role: 'assistant',
-                            content: chunk.textDelta
+                            content: textDelta
                         };
                         
                         onMessage?.(textMessage);
@@ -766,129 +736,56 @@ I've created the html design, please reveiw and let me know if you need any chan
                         responseMessages.push(errorMessage);
                         break;
 
-                    case 'tool-call-streaming-start':
-                        // Tool call streaming started - CoreAssistantMessage format
-                        const streamStart = chunk as any;
-                        currentToolCall = {
-                            toolCallId: streamStart.toolCallId,
-                            toolName: streamStart.toolName,
-                            args: {}
-                        };
-                        toolCallBuffer = '';
-                        
-                        this.outputChannel.appendLine(`Tool call streaming started: ${streamStart.toolName} (ID: ${streamStart.toolCallId})`);
-                        
-                        // Send initial tool call message in CoreAssistantMessage format
-                        const toolCallStartMessage: CoreMessage = {
-                            role: 'assistant',
-                            content: [{
-                                type: 'tool-call',
-                                toolCallId: streamStart.toolCallId,
-                                toolName: streamStart.toolName,
-                                args: {} // Empty initially, will be updated with deltas
-                            }]
-                        };
-                        
-                        onMessage?.(toolCallStartMessage);
-                        responseMessages.push(toolCallStartMessage);
-                        break;
-
-                    case 'tool-call-delta':
-                        // Streaming tool call parameters - update existing message
-                        const delta = chunk as any;
-                        if (currentToolCall && delta.argsTextDelta) {
-                            toolCallBuffer += delta.argsTextDelta;
-                            
-                            // Try to parse current buffer as JSON and send update
-                            try {
-                                const parsedArgs = JSON.parse(toolCallBuffer);
-                                
-                                // Send UPDATE signal (not new message) with special marker
-                                const updateMessage: CoreMessage & { _isUpdate?: boolean, _updateToolId?: string } = {
-                                    role: 'assistant',
-                                    content: [{
-                                        type: 'tool-call',
-                                        toolCallId: currentToolCall.toolCallId,
-                                        toolName: currentToolCall.toolName,
-                                        args: parsedArgs
-                                    }],
-                                    _isUpdate: true,
-                                    _updateToolId: currentToolCall.toolCallId
-                                };
-                                
-                                onMessage?.(updateMessage);
-                                
-                            } catch (parseError) {
-                                // JSON not complete yet, continue buffering
-                                if (toolCallBuffer.length % 100 === 0) {
-                                    this.outputChannel.appendLine(`Tool call progress: ${toolCallBuffer.length} characters received (parsing...)`);
-                                }
-                            }
-                        }
-                        break;
 
                     case 'tool-call':
-                        // Handle final complete tool call - CoreAssistantMessage format
+                        // Handle final complete tool call - AI SDK v4 format (uses 'args')
                         const toolCall = chunk as any;
                         this.outputChannel.appendLine(`=====Tool call complete: ${JSON.stringify(toolCall)}`);
                         this.outputChannel.appendLine(`========================================`);
                         
-                        // Skip sending duplicate tool call message if we already sent streaming start
-                        if (!currentToolCall) {
-                            // Only send if we didn't already send a streaming start message
-                            const toolCallMessage: CoreMessage = {
-                                role: 'assistant',
-                                content: [{
-                                    type: 'tool-call',
-                                    toolCallId: toolCall.toolCallId,
-                                    toolName: toolCall.toolName,
-                                    args: toolCall.args
-                                }]
-                            };
-                            
-                            onMessage?.(toolCallMessage);
-                            responseMessages.push(toolCallMessage);
-                        } else {
-                            this.outputChannel.appendLine(`Skipping duplicate tool call message - already sent streaming start for ID: ${toolCall.toolCallId}`);
-                        }
+                        // Send tool call message (AI SDK v4 sends complete tool calls)
+                        const toolCallMessage: CoreMessage = {
+                            role: 'assistant',
+                            content: [{
+                                type: 'tool-call',
+                                toolCallId: toolCall.toolCallId,
+                                toolName: toolCall.toolName,
+                                args: toolCall.args // AI SDK v4 uses 'args'
+                            }]
+                        };
                         
-                        // Reset tool call streaming state
-                        currentToolCall = null;
-                        toolCallBuffer = '';
+                        onMessage?.(toolCallMessage);
+                        responseMessages.push(toolCallMessage);
                         break;
 
-                    case 'step-start':
-                        // Log step start with details
-                        const stepStart = chunk as any;
-                        this.outputChannel.appendLine(`====Step ${stepStart.step || 'unknown'} started: ${stepStart.stepType || 'reasoning'}`);
-                        this.outputChannel.appendLine(`${JSON.stringify(chunk)}`);
-                        this.outputChannel.appendLine(`========================================`);
-                        break;
-
-                    case 'step-finish':
-                        // Log step completion with details
-                        const stepFinish = chunk as any;
-                        this.outputChannel.appendLine(`====Step ${stepFinish.step || 'unknown'} finished: ${stepFinish.stepType || 'reasoning'} (${stepFinish.finishReason || 'completed'})`);
-                        this.outputChannel.appendLine(`${JSON.stringify(chunk)}`);
-                        this.outputChannel.appendLine(`========================================`);
-                        break;
+                    // Note: In AI SDK v4, tool results may not be in chunk types
+                    // They might be in result.toolResults or handled differently
+                    // For now, we'll skip this case and handle tool results elsewhere if needed
 
                     default:
-                        // Handle tool results and other unknown chunk types
-                        if ((chunk as any).type === 'tool-result') {
-                            const toolResult = chunk as any;
-                            this.outputChannel.appendLine(`Tool result received for ID: ${toolResult.toolCallId}: ${JSON.stringify(toolResult.result).substring(0, 200)}...`);
+                        // Handle other chunk types that may exist but aren't in the type union
+                        const chunkAny = chunk as any;
+                        if (chunkAny.type === 'step-start' || chunkAny.type === 'step-finish') {
+                            const stepType = chunkAny.type === 'step-start' ? 'started' : 'finished';
+                            this.outputChannel.appendLine(`====Step ${chunkAny.step || 'unknown'} ${stepType}: ${chunkAny.stepType || 'reasoning'}`);
+                            if (chunkAny.finishReason) {
+                                this.outputChannel.appendLine(`Finish reason: ${chunkAny.finishReason}`);
+                            }
+                        } else if (chunkAny.type === 'tool-result') {
+                            // Handle tool-result if it appears (may not be in type union but could exist)
+                            const toolResult = chunkAny;
+                            const resultOutput = toolResult.result;
+                            this.outputChannel.appendLine(`Tool result received for ID: ${toolResult.toolCallId}: ${JSON.stringify(resultOutput).substring(0, 200)}...`);
                             
-                            // Send tool result in CoreToolMessage format
                             const toolResultMessage: CoreMessage = {
                                 role: 'tool',
                                 content: [{
                                     type: 'tool-result',
                                     toolCallId: toolResult.toolCallId,
                                     toolName: toolResult.toolName,
-                                    result: toolResult.result,
+                                    result: resultOutput,
                                     isError: toolResult.isError || false
-                                }]
+                                }] as any
                             };
                             
                             onMessage?.(toolResultMessage);
@@ -902,6 +799,9 @@ I've created the html design, please reveiw and let me know if you need any chan
 
             this.outputChannel.appendLine(`Query completed successfully. Total messages: ${responseMessages.length}`);
             this.outputChannel.appendLine(`Complete response: "${messageBuffer}"`);
+            
+            // In AI SDK v4, tool results are handled through the stream
+            // Additional tool results may be available in result object if needed
             
             return responseMessages;
 
@@ -942,33 +842,8 @@ I've created the html design, please reveiw and let me know if you need any chan
 
     hasApiKey(): boolean {
         const config = vscode.workspace.getConfiguration('superdesign');
-        const specificModel = config.get<string>('aiModel');
         const provider = config.get<string>('aiModelProvider', 'anthropic');
-        const openaiUrl = config.get<string>('openaiUrl');
-        
-        // Determine provider from model name if specific model is set, ignore if custom openai url is used
-        let effectiveProvider = provider;
-        if (specificModel && !(!openaiUrl && provider === 'openai')) {
-            if (specificModel.includes('/')) {
-                effectiveProvider = 'openrouter';
-            } else if (specificModel.startsWith('claude-')) {
-                effectiveProvider = 'anthropic';
-            } else {
-                effectiveProvider = 'openai';
-            }
-        }
-        
-        switch (effectiveProvider) {
-            case 'openrouter':
-                return !!config.get<string>('openrouterApiKey');
-            case 'anthropic':
-                return !!config.get<string>('anthropicApiKey');
-            case 'claude-code':
-                return true; // Claude Code doesn't require an API key
-            case 'openai':
-            default:
-                return !!config.get<string>('openaiApiKey');
-        }
+        return !!getProviderApiKey(provider, config);
     }
 
     isApiKeyAuthError(errorMessage: string): boolean {

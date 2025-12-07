@@ -11,26 +11,14 @@ export function generateWebviewHtml(
     );
 
     // Generate webview URIs for logo images
+    const assetsPath = vscode.Uri.joinPath(extensionUri, 'dist', 'src', 'assets');
     const logoUris = {
-        cursor: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'assets', 'cursor_logo.png')).toString(),
-        windsurf: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'assets', 'windsurf_logo.png')).toString(),
-        claudeCode: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'assets', 'claude_code_logo.png')).toString(),
-        lovable: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'assets', 'lovable_logo.png')).toString(),
-        bolt: webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'src', 'assets', 'bolt_logo.jpg')).toString(),
+        cursor: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'cursor_logo.png')).toString(),
+        windsurf: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'windsurf_logo.png')).toString(),
+        claudeCode: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'claude_code_logo.png')).toString(),
+        lovable: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'lovable_logo.png')).toString(),
+        bolt: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'bolt_logo.jpg')).toString(),
     };
-
-    // Debug logging
-    console.log('Extension URI:', extensionUri.toString());
-    console.log('Generated logo URIs:', logoUris);
-    
-    // Check if files exist
-    const fs = require('fs');
-    const path = require('path');
-    Object.entries(logoUris).forEach(([name, uri]) => {
-        const filePath = path.join(extensionUri.fsPath, 'src', 'assets', name === 'bolt' ? 'bolt_logo.jpg' : `${name === 'claudeCode' ? 'claude_code' : name}_logo.png`);
-        const exists = fs.existsSync(filePath);
-        console.log(`${name} logo exists at ${filePath}:`, exists);
-    });
 
     return `<!DOCTYPE html>
     <html lang="en">
@@ -58,20 +46,7 @@ export function generateWebviewHtml(
     <body>
         <div id="root"></div>
         <script>
-            // Debug: Check if context data is being generated
-            console.log('About to set webview context. Context object:', ${JSON.stringify({ ...context, logoUris })});
-            
-            // Initialize context for React app
             window.__WEBVIEW_CONTEXT__ = ${JSON.stringify({ ...context, logoUris })};
-            
-            // Debug logging in webview
-            console.log('Webview context set:', window.__WEBVIEW_CONTEXT__);
-            console.log('Logo URIs received in webview:', window.__WEBVIEW_CONTEXT__?.logoUris);
-            
-            // Additional debug - check if context persists
-            setTimeout(() => {
-                console.log('Context check after 1 second:', window.__WEBVIEW_CONTEXT__);
-            }, 1000);
         </script>
         <script src="${scriptUri}"></script>
     </body>

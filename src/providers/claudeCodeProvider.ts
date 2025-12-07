@@ -2,19 +2,55 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
-import { spawn, ChildProcess } from 'child_process';
-import { LLMProvider, LLMProviderOptions, LLMMessage, LLMStreamCallback } from './llmProvider';
+import { spawn } from 'child_process';
 import { Logger } from '../services/logger';
+import { CoreMessage } from 'ai';
+import { getProviderBaseUrl } from '../utils/configHelpers';
 
-export class ClaudeCodeProvider extends LLMProvider {
+// Type definitions for Claude Code provider
+export interface LLMMessage {
+    type: string;
+    subtype?: string;
+    message?: any;
+    content?: string;
+    text?: string;
+    result?: string;
+    is_error?: boolean;
+    session_id?: string;
+    parent_tool_use_id?: string;
+    duration_ms?: number;
+    total_cost_usd?: number;
+    role?: 'user' | 'assistant' | 'system' | 'tool';
+    [key: string]: any;
+}
+
+export interface LLMProviderOptions {
+    maxTurns?: number;
+    allowedTools?: string[];
+    permissionMode?: 'acceptEdits' | 'prompt' | 'deny';
+    cwd?: string;
+    customSystemPrompt?: string;
+    thinkingBudgetTokens?: number;
+    resume?: string;
+    streaming?: boolean;
+    [key: string]: any;
+}
+
+export type LLMStreamCallback = (message: LLMMessage) => void;
+
+export class ClaudeCodeProvider {
     private workingDirectory: string = '';
     private currentSessionId: string | null = null;
+
+    private provider: string = 'cli';
     private claudeCodePath: string = 'claude';
-    private modelId: string = 'claude-sonnet-4-20250514';
     private thinkingBudgetTokens: number = 50000;
+    protected outputChannel: vscode.OutputChannel;
+    protected isInitialized = false;
+    protected initializationPromise: Promise<void> | null = null;
 
     constructor(outputChannel: vscode.OutputChannel) {
-        super(outputChannel);
+        this.outputChannel = outputChannel;
         this.initializationPromise = this.initialize();
     }
 
@@ -99,7 +135,6 @@ export class ClaudeCodeProvider extends LLMProvider {
 Please check:
 1. Is Claude CLI installed? Try running 'claude --help' in your terminal
 2. Is it in your PATH? Try running 'which claude' or 'where claude'
-3. Is it named differently? Try setting the path in VS Code settings (superdesign.claudeCodePath)
 
 Common installation methods:
 - Official: Visit https://claude.ai/download
@@ -151,27 +186,16 @@ Common installation methods:
     }
 
     private async loadConfiguration(): Promise<void> {
-        const config = vscode.workspace.getConfiguration('superdesign');
+        const providerPath = getProviderBaseUrl(this.provider);
         
-        // Get claude-code specific settings
-        const claudeCodePath = config.get<string>('claudeCodePath');
-        if (claudeCodePath) {
-            this.claudeCodePath = claudeCodePath;
-        }
-
-        const modelId = config.get<string>('claudeCodeModelId');
-        if (modelId) {
-            this.modelId = modelId;
-        }
-
-        const thinkingBudget = config.get<number>('claudeCodeThinkingBudget');
-        if (thinkingBudget) {
-            this.thinkingBudgetTokens = thinkingBudget;
+        if (providerPath) {
+            this.claudeCodePath = providerPath;
         }
     }
 
     async query(
-        prompt: string, 
+        prompt?: string,
+        conversationHistory?: CoreMessage[],
         options?: Partial<LLMProviderOptions>, 
         abortController?: AbortController,
         onMessage?: LLMStreamCallback
@@ -181,6 +205,52 @@ Common installation methods:
         await this.ensureInitialized();
 
         const messages: LLMMessage[] = [];
+
+        // Convert conversation history to prompt if provided
+        let effectivePrompt = prompt || '';
+        if (conversationHistory && conversationHistory.length > 0) {
+            Logger.info(`Converting ${conversationHistory.length} conversation messages to prompt`);
+            // Convert CoreMessage[] to a structured prompt that preserves context
+            const conversationParts: string[] = [];
+            
+            for (const msg of conversationHistory) {
+                let contentStr = '';
+                if (typeof msg.content === 'string') {
+                    contentStr = msg.content;
+                } else if (Array.isArray(msg.content)) {
+                    // Handle structured content (tool calls, tool results, etc.)
+                    const parts: string[] = [];
+                    for (const part of msg.content) {
+                        if (part.type === 'text') {
+                            parts.push(part.text || '');
+                        } else                         if (part.type === 'tool-call') {
+                            const input = (part as any).input || (part as any).args || {};
+                            parts.push(`[Tool Call: ${part.toolName}(${JSON.stringify(input)})]`);
+                        } else if (part.type === 'tool-result') {
+                            const result = (part as any).output || (part as any).result;
+                            const resultStr = typeof result === 'string' 
+                                ? result.substring(0, 200) 
+                                : JSON.stringify(result).substring(0, 200);
+                            parts.push(`[Tool Result: ${resultStr}...]`);
+                        }
+                    }
+                    contentStr = parts.join(' ');
+                } else {
+                    contentStr = JSON.stringify(msg.content);
+                }
+                
+                if (contentStr.trim()) {
+                    conversationParts.push(`${msg.role.toUpperCase()}: ${contentStr}`);
+                }
+            }
+            
+            effectivePrompt = conversationParts.join('\n\n');
+            Logger.info(`Converted conversation history to prompt (${effectivePrompt.length} chars)`);
+        }
+        
+        if (!effectivePrompt) {
+            throw new Error('Either prompt or conversationHistory must be provided');
+        }
 
         let systemPrompt = options?.customSystemPrompt || '';
         
@@ -233,10 +303,13 @@ Whenever there are UI implementation task, think deeply of the design style firs
         }
 
         try {
+            const config = vscode.workspace.getConfiguration('superdesign');
+            const aiModel = config.get<string>('aiModel');
+            
             const { args, systemPrompt: sysPrompt } = this.buildClaudeCodeArgs({
                 systemPrompt,
-                prompt,
-                modelId: this.modelId,
+                prompt: effectivePrompt,
+                modelId: aiModel,
                 thinkingBudgetTokens: this.thinkingBudgetTokens,
                 resume: this.currentSessionId,
                 maxTurns: options?.maxTurns || 10,
@@ -285,7 +358,7 @@ Whenever there are UI implementation task, think deeply of the design style firs
     private buildClaudeCodeArgs(options: {
         systemPrompt: string;
         prompt: string;
-        modelId: string;
+        modelId: string | undefined; // Optional - if undefined, CLI will use default
         thinkingBudgetTokens: number;
         resume?: string | null;
         maxTurns?: number;
@@ -294,16 +367,20 @@ Whenever there are UI implementation task, think deeply of the design style firs
     }): { args: string[], systemPrompt: string } {
         const args: string[] = [];
 
-        // Use model alias for better compatibility - Claude Code supports both aliases and full model IDs
-        let modelAlias = 'sonnet'; // default
-        if (options.modelId.includes('sonnet-4') || options.modelId.includes('claude-sonnet-4')) {
-            modelAlias = 'sonnet'; // Claude 4 Sonnet uses 'sonnet' alias
-        } else if (options.modelId.includes('haiku')) {
-            modelAlias = 'haiku';
-        } else if (options.modelId.includes('opus')) {
-            modelAlias = 'opus';
+        // Only add --model flag if modelId is explicitly set
+        if (options.modelId) {
+            // Use model alias for better compatibility - Claude Code supports both aliases and full model IDs
+            let modelAlias = 'sonnet'; // default
+            if (options.modelId.includes('sonnet-4') || options.modelId.includes('claude-sonnet-4')) {
+                modelAlias = 'sonnet'; // Claude 4 Sonnet uses 'sonnet' alias
+            } else if (options.modelId.includes('haiku')) {
+                modelAlias = 'haiku';
+            } else if (options.modelId.includes('opus')) {
+                modelAlias = 'opus';
+            }
+            args.push('--model', modelAlias);
         }
-        args.push('--model', modelAlias);
+        // If modelId is undefined, don't add --model flag - CLI will use its default
 
         if (options.resume) {
             args.push('--resume', options.resume);
@@ -432,6 +509,20 @@ Whenever there are UI implementation task, think deeply of the design style firs
 
     isReady(): boolean {
         return this.isInitialized;
+    }
+
+    protected async ensureInitialized(): Promise<void> {
+        if (this.initializationPromise) {
+            await this.initializationPromise;
+        }
+        if (!this.isInitialized) {
+            if (!this.initializationPromise) {
+                this.initializationPromise = this.initialize();
+                await this.initializationPromise;
+            } else {
+                throw new Error('Claude Code provider not initialized');
+            }
+        }
     }
 
     async waitForInitialization(): Promise<boolean> {

@@ -1,44 +1,55 @@
 import * as vscode from 'vscode';
 import { Logger } from './logger';
-import { LLMProviderFactory } from '../providers/llmProviderFactory';
-import { LLMProvider, LLMProviderOptions, LLMMessage, LLMStreamCallback } from '../providers/llmProvider';
+import { ClaudeCodeProvider, LLMMessage, LLMProviderOptions, LLMStreamCallback } from '../providers/claudeCodeProvider';
+import { CoreMessage } from 'ai';
+
+// Re-export types for backward compatibility
+export type { LLMMessage, LLMProviderOptions, LLMStreamCallback };
 
 export class ClaudeCodeService {
-    private providerFactory: LLMProviderFactory;
+    private provider: ClaudeCodeProvider;
     private outputChannel: vscode.OutputChannel;
+    private initializationPromise: Promise<void> | null = null;
 
     constructor(outputChannel: vscode.OutputChannel) {
         this.outputChannel = outputChannel;
-        this.providerFactory = LLMProviderFactory.getInstance(outputChannel);
+        this.provider = new ClaudeCodeProvider(outputChannel);
+        // Initialize provider (waitForInitialization returns boolean, but we just want to trigger init)
+        this.initializationPromise = this.provider.waitForInitialization().then(() => {});
     }
 
-    private async getCurrentProvider(): Promise<LLMProvider> {
-        return await this.providerFactory.getProvider();
-    }
-
-
-
-    async query(prompt: string, options?: Partial<LLMProviderOptions>, abortController?: AbortController, onMessage?: LLMStreamCallback): Promise<LLMMessage[]> {
-        Logger.info('Starting LLM query via provider');
+    async query(
+        prompt?: string,
+        conversationHistory?: CoreMessage[],
+        options?: Partial<LLMProviderOptions>,
+        abortController?: AbortController,
+        onMessage?: LLMStreamCallback
+    ): Promise<LLMMessage[]> {
+        Logger.info('Starting Claude Code query');
         
         try {
-            const provider = await this.getCurrentProvider();
-            return await provider.query(prompt, options, abortController, onMessage);
+            await this.ensureInitialized();
+            return await this.provider.query(prompt, conversationHistory, options, abortController, onMessage);
         } catch (error) {
-            Logger.error(`LLM query failed: ${error}`);
+            Logger.error(`Claude Code query failed: ${error}`);
             throw error;
         }
     }
 
+    private async ensureInitialized(): Promise<void> {
+        if (this.initializationPromise) {
+            await this.initializationPromise;
+        }
+    }
+
     get isReady(): boolean {
-        const currentProvider = this.providerFactory.getCurrentProvider();
-        return currentProvider ? currentProvider.isReady() : false;
+        return this.provider.isReady();
     }
 
     async waitForInitialization(): Promise<boolean> {
         try {
-            const provider = await this.getCurrentProvider();
-            return await provider.waitForInitialization();
+            await this.ensureInitialized();
+            return this.provider.isReady();
         } catch (error) {
             Logger.error(`Initialization failed: ${error}`);
             return false;
@@ -46,14 +57,13 @@ export class ClaudeCodeService {
     }
 
     getWorkingDirectory(): string {
-        const currentProvider = this.providerFactory.getCurrentProvider();
-        return currentProvider ? currentProvider.getWorkingDirectory() : process.cwd();
+        return this.provider.getWorkingDirectory();
     }
 
     // Method to refresh configuration and reinitialize if needed
     async refreshApiKey(): Promise<boolean> {
         try {
-            return await this.providerFactory.refreshCurrentProvider();
+            return await this.provider.refreshConfiguration();
         } catch (error) {
             Logger.error(`Failed to refresh configuration: ${error}`);
             return false;
@@ -63,28 +73,24 @@ export class ClaudeCodeService {
     // Method to check if current provider has valid configuration
     async hasApiKey(): Promise<boolean> {
         try {
-            const provider = await this.getCurrentProvider();
-            return provider.hasValidConfiguration();
+            return this.provider.hasValidConfiguration();
         } catch (error) {
             Logger.error(`Failed to check provider configuration: ${error}`);
             return false;
         }
     }
 
-
     // Method to detect if an error is related to authentication
     public isApiKeyAuthError(errorMessage: string): boolean {
-        const currentProvider = this.providerFactory.getCurrentProvider();
-        return currentProvider ? currentProvider.isAuthError(errorMessage) : false;
+        return this.provider.isAuthError(errorMessage);
     }
 
     // Method to get current provider information
     async getProviderInfo(): Promise<{ name: string; type: 'api' | 'binary' }> {
         try {
-            const provider = await this.getCurrentProvider();
             return {
-                name: provider.getProviderName(),
-                type: provider.getProviderType()
+                name: this.provider.getProviderName(),
+                type: this.provider.getProviderType()
             };
         } catch (error) {
             Logger.error(`Failed to get provider info: ${error}`);
@@ -92,17 +98,12 @@ export class ClaudeCodeService {
         }
     }
 
-    // Method to get provider status for debugging
-    async getProviderStatus() {
-        return await this.providerFactory.getProviderStatus();
-    }
-
     // Method to get current configuration for debugging
     async debugProviderConfig(): Promise<void> {
         try {
             const config = vscode.workspace.getConfiguration('superdesign');
-            const providerType = config.get<string>('llmProvider');
-            Logger.info(`Current LLM provider setting: ${providerType}`);
+            const providerType = config.get<string>('aiModelProvider');
+            Logger.info(`Current AI Model provider setting: ${providerType}`);
             
             const providerInfo = await this.getProviderInfo();
             Logger.info(`Active provider: ${providerInfo.name} (${providerInfo.type})`);
@@ -113,7 +114,4 @@ export class ClaudeCodeService {
             Logger.error(`Failed to debug provider config: ${error}`);
         }
     }
-}
-
-// Legacy export for backward compatibility
-export type { LLMMessage, LLMProviderOptions, LLMStreamCallback }; 
+} 

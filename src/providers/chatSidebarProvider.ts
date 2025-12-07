@@ -4,6 +4,7 @@ import { ChatMessageService } from '../services/chatMessageService';
 import { generateWebviewHtml } from '../templates/webviewTemplate';
 import { WebviewContext } from '../types/context';
 import { AgentService } from '../types/agent';
+import { getProviderApiKey } from '../utils/configHelpers';
 
 export class ChatSidebarProvider implements vscode.WebviewViewProvider {
     public static readonly VIEW_TYPE = 'superdesign.chatView';
@@ -39,8 +40,7 @@ export class ChatSidebarProvider implements vscode.WebviewViewProvider {
         webviewView.webview.options = {
             enableScripts: true,
             localResourceRoots: [
-                vscode.Uri.joinPath(this._extensionUri, 'dist'),
-                vscode.Uri.joinPath(this._extensionUri, 'src', 'assets')
+                vscode.Uri.joinPath(this._extensionUri, 'dist')
             ]
         };
 
@@ -107,7 +107,7 @@ export class ChatSidebarProvider implements vscode.WebviewViewProvider {
                 defaultModel = 'gpt-4o';
                 break;
             case 'openrouter':
-                defaultModel = 'anthropic/claude-3-7-sonnet-20250219';
+                defaultModel = 'anthropic/claude-sonnet-4';
                 break;
             case 'anthropic':
             default:
@@ -126,26 +126,22 @@ export class ChatSidebarProvider implements vscode.WebviewViewProvider {
         try {
             const config = vscode.workspace.getConfiguration('superdesign');
             
-            // Determine provider and API key based on model
-            let provider: string;
-            let apiKeyKey: string;
+            // Determine provider based on model
+            let provider: 'anthropic' | 'openai' | 'openrouter';
             let configureCommand: string;
             let displayName: string;
             
             if (model.includes('/')) {
                 // OpenRouter model (contains slash like "openai/gpt-4o")
                 provider = 'openrouter';
-                apiKeyKey = 'openrouterApiKey';
                 configureCommand = 'superdesign.configureOpenRouterApiKey';
                 displayName = `OpenRouter (${this.getModelDisplayName(model)})`;
             } else if (model.startsWith('claude-')) {
                 provider = 'anthropic';
-                apiKeyKey = 'anthropicApiKey';
                 configureCommand = 'superdesign.configureApiKey';
                 displayName = `Anthropic (${this.getModelDisplayName(model)})`;
             } else {
                 provider = 'openai';
-                apiKeyKey = 'openaiApiKey';
                 configureCommand = 'superdesign.configureOpenAIApiKey';
                 displayName = `OpenAI (${this.getModelDisplayName(model)})`;
             }
@@ -155,7 +151,7 @@ export class ChatSidebarProvider implements vscode.WebviewViewProvider {
             await config.update('aiModel', model, vscode.ConfigurationTarget.Global);
             
             // Check if the API key is configured for the selected provider
-            const apiKey = config.get<string>(apiKeyKey);
+            const apiKey = getProviderApiKey(provider, config);
             
             if (!apiKey) {
                 const result = await vscode.window.showWarningMessage(

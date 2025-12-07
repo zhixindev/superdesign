@@ -1277,6 +1277,9 @@ export function activate(context: vscode.ExtensionContext) {
   const configureOpenAIUrlDisposable = vscode.commands.registerCommand('superdesign.configureOpenAIUrl', async () => {
     await configureOpenAIUrl();
   });
+	const configureAnthropicUrlDisposable = vscode.commands.registerCommand('superdesign.configureAnthropicUrl', async () => {
+		await configureAnthropicUrl();
+	});
 
 	// Create the chat sidebar provider
 	const sidebarProvider = new ChatSidebarProvider(context.extensionUri, customAgent, Logger.getOutputChannel());
@@ -1396,6 +1399,7 @@ export function activate(context: vscode.ExtensionContext) {
 		configureOpenAIApiKeyDisposable,
 		configureOpenRouterApiKeyDisposable,
     configureOpenAIUrlDisposable,
+		configureAnthropicUrlDisposable,
 		sidebarDisposable,
 		showSidebarDisposable,
 		openCanvasDisposable,
@@ -1409,11 +1413,13 @@ export function activate(context: vscode.ExtensionContext) {
 
 // Function to configure Anthropic API key
 async function configureAnthropicApiKey() {
-	const currentKey = vscode.workspace.getConfiguration('superdesign').get<string>('anthropicApiKey');
+	const config = vscode.workspace.getConfiguration('superdesign');
+	const { getProviderApiKey } = await import('./utils/configHelpers');
+	const currentKey = getProviderApiKey('anthropic', config);
 
 	const input = await vscode.window.showInputBox({
-		title: 'Configure Anthropic API Key',
-		prompt: 'Enter your Anthropic API key (get one from https://console.anthropic.com/)',
+		title: 'Configure API Key (Anthropic)',
+		prompt: 'Enter your API key. This will be used when Anthropic is selected as the provider. (get one from https://console.anthropic.com/)',
 		value: currentKey ? '••••••••••••••••' : '',
 		password: true,
 		placeHolder: 'sk-ant-...',
@@ -1435,12 +1441,8 @@ async function configureAnthropicApiKey() {
 		// Only update if user didn't just keep the masked value
 		if (input !== '••••••••••••••••') {
 			try {
-				await vscode.workspace.getConfiguration('superdesign').update(
-					'anthropicApiKey', 
-					input.trim(), 
-					vscode.ConfigurationTarget.Global
-				);
-				vscode.window.showInformationMessage('✅ Anthropic API key configured successfully!');
+				await config.update('apiKey', input.trim(), vscode.ConfigurationTarget.Global);
+				vscode.window.showInformationMessage('✅ API key configured successfully!');
 			} catch (error) {
 				vscode.window.showErrorMessage(`Failed to save API key: ${error}`);
 			}
@@ -1454,11 +1456,13 @@ async function configureAnthropicApiKey() {
 
 // Function to configure OpenAI API key
 async function configureOpenAIApiKey() {
-	const currentKey = vscode.workspace.getConfiguration('superdesign').get<string>('openaiApiKey');
+	const config = vscode.workspace.getConfiguration('superdesign');
+	const { getProviderApiKey } = await import('./utils/configHelpers');
+	const currentKey = getProviderApiKey('openai', config);
 
 	const input = await vscode.window.showInputBox({
-		title: 'Configure OpenAI API Key',
-		prompt: 'Enter your OpenAI API key (get one from https://platform.openai.com/api-keys)',
+		title: 'Configure API Key (OpenAI)',
+		prompt: 'Enter your API key. This will be used when OpenAI is selected as the provider. (get one from https://platform.openai.com/api-keys)',
 		value: currentKey ? '••••••••••••••••' : '',
 		password: true,
 		placeHolder: 'sk-...',
@@ -1480,12 +1484,8 @@ async function configureOpenAIApiKey() {
 		// Only update if user didn't just keep the masked value
 		if (input !== '••••••••••••••••') {
 			try {
-				await vscode.workspace.getConfiguration('superdesign').update(
-					'openaiApiKey', 
-					input.trim(), 
-					vscode.ConfigurationTarget.Global
-				);
-				vscode.window.showInformationMessage('✅ OpenAI API key configured successfully!');
+				await config.update('apiKey', input.trim(), vscode.ConfigurationTarget.Global);
+				vscode.window.showInformationMessage('✅ API key configured successfully!');
 			} catch (error) {
 				vscode.window.showErrorMessage(`Failed to save API key: ${error}`);
 			}
@@ -1499,11 +1499,13 @@ async function configureOpenAIApiKey() {
 
 // Function to configure OpenRouter API key
 async function configureOpenRouterApiKey() {
-	const currentKey = vscode.workspace.getConfiguration('superdesign').get<string>('openrouterApiKey');
+	const config = vscode.workspace.getConfiguration('superdesign');
+	const { getProviderApiKey } = await import('./utils/configHelpers');
+	const currentKey = getProviderApiKey('openrouter', config);
 
 	const input = await vscode.window.showInputBox({
-		title: 'Configure OpenRouter API Key',
-		prompt: 'Enter your OpenRouter API key (get one from https://openrouter.ai/)',
+		title: 'Configure API Key (OpenRouter)',
+		prompt: 'Enter your API key. This will be used when OpenRouter is selected as the provider. (get one from https://openrouter.ai/)',
 		value: currentKey ? '••••••••••••••••' : '',
 		password: true,
 		placeHolder: 'sk-...',
@@ -1525,12 +1527,8 @@ async function configureOpenRouterApiKey() {
 		// Only update if user didn't just keep the masked value
 		if (input !== '••••••••••••••••') {
 			try {
-				await vscode.workspace.getConfiguration('superdesign').update(
-					'openrouterApiKey', 
-					input.trim(), 
-					vscode.ConfigurationTarget.Global
-				);
-				vscode.window.showInformationMessage('✅ OpenRouter API key configured successfully!');
+				await config.update('apiKey', input.trim(), vscode.ConfigurationTarget.Global);
+				vscode.window.showInformationMessage('✅ API key configured successfully!');
 			} catch (error) {
 				vscode.window.showErrorMessage(`Failed to save API key: ${error}`);
 			}
@@ -1544,20 +1542,25 @@ async function configureOpenRouterApiKey() {
 
 // Function to configure OpenAI url
 async function configureOpenAIUrl() {
-  const currentKey = vscode.workspace.getConfiguration('superdesign').get<string>('openaiUrl');
+  const config = vscode.workspace.getConfiguration('superdesign');
+  const { getProviderBaseUrl, getProviderDefaultBaseUrl } = await import('./utils/configHelpers');
+  const currentUrl = getProviderBaseUrl('openai', config);
+  const defaultUrl = getProviderDefaultBaseUrl('openai');
 
+  const { validateBaseUrl } = await import('./utils/configHelpers');
+  
   const input = await vscode.window.showInputBox({
-    title: 'Configure OpenAI url',
-    prompt: 'Enter your OpenAI url',
-    value: currentKey ?? '',
+    title: 'Configure Base URL (OpenAI)',
+    prompt: 'Enter your base URL. This will be used when OpenAI is selected as the provider.',
+    value: currentUrl ?? '',
     password: false,
-    placeHolder: 'http://localhost:1234/v1',
+    placeHolder: defaultUrl ?? 'https://api.openai.com/v1',
     validateInput: (value) => {
       if (!value || value.trim().length === 0) {
-        return 'Url cannot be empty';
+        return 'URL cannot be empty';
       }
-      if (!value.startsWith('http')) {
-        return 'Url should start with "http"';
+      if (!validateBaseUrl(value.trim())) {
+        return 'URL should start with "http://" or "https://"';
       }
       return null;
     }
@@ -1566,19 +1569,59 @@ async function configureOpenAIUrl() {
   if (input !== undefined) {
     if (input !== '') {
       try {
-        await vscode.workspace
-          .getConfiguration('superdesign')
-          .update('openaiUrl', input.trim(), vscode.ConfigurationTarget.Global);
-        vscode.window.showInformationMessage('✅ OpenAI url configured successfully!');
+        await config.update('baseUrl', input.trim(), vscode.ConfigurationTarget.Global);
+        vscode.window.showInformationMessage('✅ Base URL configured successfully!');
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to save url: ${error}`);
+        vscode.window.showErrorMessage(`Failed to save URL: ${error}`);
       }
-    } else if (currentKey) {
-      vscode.window.showInformationMessage('Url unchanged (already configured)');
+    } else if (currentUrl) {
+      vscode.window.showInformationMessage('URL unchanged (already configured)');
     } else {
-      vscode.window.showWarningMessage('No Url was set');
+      vscode.window.showWarningMessage('No URL was set');
     }
   }
+}
+
+// Function to configure Anthropic url
+async function configureAnthropicUrl() {
+	const config = vscode.workspace.getConfiguration('superdesign');
+	const { getProviderBaseUrl, getProviderDefaultBaseUrl } = await import('./utils/configHelpers');
+	const currentUrl = getProviderBaseUrl('anthropic', config);
+	const defaultUrl = getProviderDefaultBaseUrl('anthropic');
+
+	const { validateBaseUrl } = await import('./utils/configHelpers');
+	
+	const input = await vscode.window.showInputBox({
+		title: 'Configure Base URL (Anthropic)',
+		prompt: 'Enter your base URL. This will be used when Anthropic is selected as the provider.',
+		value: currentUrl ?? '',
+		password: false,
+		placeHolder: defaultUrl ?? 'https://api.anthropic.com/v1',
+		validateInput: (value) => {
+			if (!value || value.trim().length === 0) {
+				return 'URL cannot be empty';
+			}
+			if (!validateBaseUrl(value.trim())) {
+				return 'URL should start with "http://" or "https://"';
+			}
+			return null;
+		}
+	});
+
+	if (input !== undefined) {
+		if (input !== '') {
+			try {
+				await config.update('baseUrl', input.trim(), vscode.ConfigurationTarget.Global);
+				vscode.window.showInformationMessage('✅ Base URL configured successfully!');
+			} catch (error) {
+				vscode.window.showErrorMessage(`Failed to save URL: ${error}`);
+			}
+		} else if (currentUrl) {
+			vscode.window.showInformationMessage('URL unchanged (already configured)');
+		} else {
+			vscode.window.showWarningMessage('No URL was set');
+		}
+	}
 }
 
 class SuperdesignCanvasPanel {
@@ -1606,8 +1649,7 @@ class SuperdesignCanvasPanel {
 			{
 				enableScripts: true,
 				localResourceRoots: [
-					vscode.Uri.joinPath(extensionUri, 'dist'),
-					vscode.Uri.joinPath(extensionUri, 'src', 'assets')
+					vscode.Uri.joinPath(extensionUri, 'dist')
 				]
 			}
 		);
@@ -1740,17 +1782,14 @@ class SuperdesignCanvasPanel {
 		);
 
 		// Generate webview URIs for logo images
+		const assetsPath = vscode.Uri.joinPath(this._extensionUri, 'dist', 'src', 'assets');
 		const logoUris = {
-			cursor: webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, 'src', 'assets', 'cursor_logo.png')).toString(),
-			windsurf: webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, 'src', 'assets', 'windsurf_logo.png')).toString(),
-			claudeCode: webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, 'src', 'assets', 'claude_code_logo.png')).toString(),
-			lovable: webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, 'src', 'assets', 'lovable_logo.png')).toString(),
-			bolt: webview.asWebviewUri(vscode.Uri.joinPath(this._extensionUri, 'src', 'assets', 'bolt_logo.jpg')).toString(),
+			cursor: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'cursor_logo.png')).toString(),
+			windsurf: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'windsurf_logo.png')).toString(),
+			claudeCode: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'claude_code_logo.png')).toString(),
+			lovable: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'lovable_logo.png')).toString(),
+			bolt: webview.asWebviewUri(vscode.Uri.joinPath(assetsPath, 'bolt_logo.jpg')).toString(),
 		};
-
-		// Debug logging
-		Logger.debug(`Canvas Panel - Extension URI: ${this._extensionUri.toString()}`);
-		Logger.debug(`Canvas Panel - Generated logo URIs: ${JSON.stringify(logoUris)}`);
 
 		const nonce = getNonce();
 
@@ -1765,19 +1804,11 @@ class SuperdesignCanvasPanel {
 			<body>
 				<div id="root" data-view="canvas" data-nonce="${nonce}"></div>
 				<script nonce="${nonce}">
-					// Debug: Check if context data is being generated
-					console.log('Canvas Panel - About to set webview context. Logo URIs:', ${JSON.stringify(logoUris)});
-					
-					// Initialize context for React app
 					window.__WEBVIEW_CONTEXT__ = {
 						layout: 'panel',
 						extensionUri: '${this._extensionUri.toString()}',
 						logoUris: ${JSON.stringify(logoUris)}
 					};
-					
-					// Debug logging in webview
-					console.log('Canvas Panel - Webview context set:', window.__WEBVIEW_CONTEXT__);
-					console.log('Canvas Panel - Logo URIs received in webview:', window.__WEBVIEW_CONTEXT__?.logoUris);
 				</script>
 				<script nonce="${nonce}" src="${scriptUri}"></script>
 			</body>
@@ -1928,4 +1959,3 @@ function getNonce() {
 export function deactivate() {
 	Logger.dispose();
 }
-

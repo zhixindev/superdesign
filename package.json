@@ -126,7 +126,7 @@
         {
           "type": "webview",
           "id": "superdesign.chatView",
-          "name": "SUPER DESIGN",
+          "name": "SUPER DESIGN (Hooked)",
           "when": "true"
         }
       ]
@@ -143,78 +143,37 @@
     "configuration": {
       "title": "Superdesign",
       "properties": {
-        "superdesign.llmProvider": {
-          "type": "string",
-          "enum": [
-            "claude-api",
-            "claude-code"
-          ],
-          "enumDescriptions": [
-            "Use Anthropic API key to communicate with Claude via SDK",
-            "Use local claude binary for enhanced code execution capabilities"
-          ],
-          "default": "claude-api",
-          "description": "Choose the LLM provider to use for AI interactions",
-          "scope": "application"
-        },
-        "superdesign.anthropicApiKey": {
-          "type": "string",
-          "description": "Anthropic API key for Claude Code integration (required for claude-api provider)",
-          "scope": "application"
-        },
-        "superdesign.claudeCodePath": {
-          "type": "string",
-          "description": "Path to claude binary (defaults to 'claude' for npm install, use 'claude-code' if installed via shell script)",
-          "scope": "application"
-        },
-        "superdesign.claudeCodeModelId": {
-          "type": "string",
-          "enum": [
-            "claude-sonnet-4-20250514",
-            "claude-3-5-sonnet-20241022",
-            "claude-3-5-haiku-20241022",
-            "claude-3-opus-20240229"
-          ],
-          "default": "claude-sonnet-4-20250514",
-          "description": "Model ID to use with claude binary",
-          "scope": "application"
-        },
-        "superdesign.claudeCodeThinkingBudget": {
-          "type": "number",
-          "default": 50000,
-          "description": "Thinking budget tokens for claude-code provider",
-          "scope": "application"
-        },
-        "superdesign.openaiApiKey": {
-          "type": "string",
-          "description": "OpenAI API key for custom agent",
-          "scope": "application"
-        },
-        "superdesign.openaiUrl": {
-          "type": "string",
-          "description": "OpenAI url for custom agent",
-          "scope": "application"
-        },
-        "superdesign.openrouterApiKey": {
-          "type": "string",
-          "description": "OpenRouter API key for custom agent",
-          "scope": "application"
-        },
         "superdesign.aiModelProvider": {
           "type": "string",
           "enum": [
             "openai",
             "anthropic",
             "openrouter",
-            "claude-code"
+            "cli"
+          ],
+          "enumDescriptions": [
+            "Use OpenAI API for code execution and chat",
+            "Use Anthropic API for code execution and chat",
+            "Use OpenRouter API for code execution and chat",
+            "Use local CLI binary for enhanced code execution capabilities (requires installed binary, e.g., claude)"
           ],
           "default": "anthropic",
-          "description": "AI model provider for custom agent (OpenAI, Anthropic, OpenRouter, or Claude Code - Note: Claude Code should be used via the main LLM Provider setting instead)",
+          "description": "Choose the AI provider for both chat and code execution. All API providers require API keys. cli requires the local binary to be installed.",
           "scope": "application"
         },
         "superdesign.aiModel": {
           "type": "string",
-          "description": "Specific AI model to use (e.g., gpt-4o, claude-3-5-sonnet-20241022)",
+          "description": "Specific AI model to use (e.g., gpt-4o, claude-3-5-sonnet-20241022, anthropic/claude-sonnet-4). If model contains '/', it will use OpenRouter provider. For cli, this is optional and will use CLI default if not set.",
+          "scope": "application"
+        },
+        "superdesign.apiKey": {
+          "type": "string",
+          "description": "Automatically used based on selected provider. \nFor Anthropic: set SUPERDESIGN_API_KEY/ANTHROPIC_API_KEY. \nFor OpenAI: set SUPERDESIGN_API_KEY/OPENAI_API_KEY. \nFor OpenRouter: set SUPERDESIGN_API_KEY/OPENROUTER_API_KEY",
+          "scope": "application"
+        },
+        "superdesign.baseUrl": {
+          "type": "string",
+          "description": "Automatically used based on selected provider. \nFor Anthropic: set SUPERDESIGN_BASE_URL/ANTHROPIC_BASE_URL. \nFor OpenAI: set SUPERDESIGN_BASE_URL/OPENAI_BASE_URL",
           "scope": "application"
         }
       }

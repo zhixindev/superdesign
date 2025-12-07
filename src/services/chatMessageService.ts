@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { ClaudeCodeService, LLMMessage } from './claudeCodeService';
+import { LLMMessage } from './claudeCodeService';
 import { AgentService } from '../types/agent';
 import { CoreMessage } from 'ai';
 import { Logger } from './logger';
@@ -54,7 +54,7 @@ export class ChatMessageService {
             chatHistory.forEach((msg, index) => {
                 const content = typeof msg.content === 'string' ? msg.content : 
                     Array.isArray(msg.content) ? 
-                        msg.content.map(part => 
+                        msg.content.map((part: any) => 
                             part.type === 'text' ? part.text?.substring(0, 50) + '...' :
                             part.type === 'tool-call' ? `[tool-call: ${part.toolName}]` :
                             part.type === 'tool-result' ? `[tool-result: ${part.toolName}]` :
@@ -129,26 +129,12 @@ export class ChatMessageService {
             if (this.agentService.isApiKeyAuthError(errorMessage) || !this.agentService.hasApiKey()) {
                 // Determine which provider is currently selected to show specific error
                 const config = vscode.workspace.getConfiguration('superdesign');
-                const specificModel = config.get<string>('aiModel');
                 const provider = config.get<string>('aiModelProvider', 'anthropic');
-                const openaiUrl = config.get<string>('openaiUrl');
-                
-                // Determine provider from model name if specific model is set, ignore if custom openai url is used
-                let effectiveProvider = provider;
+
                 let providerName = 'AI';
                 let configureCommand = 'superdesign.configureApiKey';
-                
-                if (specificModel && !(!openaiUrl && provider === 'openai')) {
-                    if (specificModel.includes('/')) {
-                        effectiveProvider = 'openrouter';
-                    } else if (specificModel.startsWith('claude-')) {
-                        effectiveProvider = 'anthropic';
-                    } else {
-                        effectiveProvider = 'openai';
-                    }
-                }
-                
-                switch (effectiveProvider) {
+
+                switch (provider) {
                     case 'openrouter':
                         providerName = 'OpenRouter';
                         configureCommand = 'superdesign.configureOpenRouterApiKey';
@@ -157,8 +143,8 @@ export class ChatMessageService {
                         providerName = 'Anthropic';
                         configureCommand = 'superdesign.configureApiKey';
                         break;
-                    case 'claude-code':
-                        providerName = 'Claude Code';
+                    case 'cli':
+                        providerName = 'CLI';
                         configureCommand = 'workbench.action.openSettings';
                         break;
                     case 'openai':
@@ -177,7 +163,7 @@ export class ChatMessageService {
                     error: displayMessage,
                     actions: [
                         { text: `Configure ${providerName} API Key`, command: configureCommand },
-                        { text: 'Open Settings', command: 'workbench.action.openSettings', args: '@ext:iganbold.superdesign' }
+                        { text: 'Open Settings', command: 'workbench.action.openSettings', args: '@ext:SuperdesignDev.superdesign-official' }
                     ]
                 });
             } else {

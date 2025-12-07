@@ -2,12 +2,10 @@ import React from 'react';
 import { DesignFile, GridPosition, FrameDimensions, ViewportMode, WebviewMessage } from '../types/canvas.types';
 import { MobileIcon, TabletIcon, DesktopIcon, GlobeIcon } from './Icons';
 
-// Import logo images
-import cursorLogo from '../../assets/cursor_logo.png';
-import windsurfLogo from '../../assets/windsurf_logo.png';
-import claudeCodeLogo from '../../assets/claude_code_logo.png';
-import lovableLogo from '../../assets/lovable_logo.png';
-import boltLogo from '../../assets/bolt_logo.jpg';
+// Helper function to get logo URI from webview context
+const getLogoUri = (platform: 'cursor' | 'windsurf' | 'claudeCode' | 'lovable' | 'bolt'): string => {
+    return (window as any).__WEBVIEW_CONTEXT__?.logoUris?.[platform] || '';
+};
 
 interface DesignFrameProps {
     file: DesignFile;
@@ -172,8 +170,6 @@ const DesignFrame: React.FC<DesignFrameProps> = ({
     const handleCopyDropdownToggle = (e: React.MouseEvent) => {
         e.preventDefault();
         e.stopPropagation();
-        console.log('Dropdown toggle clicked. Current context:', (window as any).__WEBVIEW_CONTEXT__);
-        console.log('Logo URIs available:', (window as any).__WEBVIEW_CONTEXT__?.logoUris);
         setShowCopyDropdown(!showCopyDropdown);
     };
 
@@ -708,13 +704,7 @@ const DesignFrame: React.FC<DesignFrameProps> = ({
                     <div className="copy-prompt-dropdown">
                         <button
                             className={`floating-action-btn copy-prompt-main-btn ${copyButtonState.isSuccess ? 'success' : ''}`}
-                            onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                console.log('Dropdown toggle clicked. Current context:', (window as any).__WEBVIEW_CONTEXT__);
-                                console.log('Logo URIs available:', (window as any).__WEBVIEW_CONTEXT__?.logoUris);
-                                setShowCopyDropdown(!showCopyDropdown);
-                            }}
+                            onClick={handleCopyDropdownToggle}
                             title="Copy file content with reference prompt"
                         >
                             <svg className="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -737,14 +727,9 @@ const DesignFrame: React.FC<DesignFrameProps> = ({
                                     onClick={(e) => handleCopyPrompt(e, 'cursor')}
                                 >
                                     <img 
-                                        src={(window as any).__WEBVIEW_CONTEXT__?.logoUris?.cursor} 
+                                        src={getLogoUri('cursor')} 
                                         alt="Cursor" 
                                         className="platform-logo"
-                                        onError={(e) => {
-                                            console.error('Failed to load Cursor logo:', (window as any).__WEBVIEW_CONTEXT__?.logoUris?.cursor);
-                                            console.error('Image error event:', e);
-                                        }}
-                                        onLoad={() => console.log('Cursor logo loaded successfully')}
                                     />
                                     <span>Cursor</span>
                                 </button>
@@ -753,14 +738,9 @@ const DesignFrame: React.FC<DesignFrameProps> = ({
                                     onClick={(e) => handleCopyPrompt(e, 'windsurf')}
                                 >
                                     <img 
-                                        src={(window as any).__WEBVIEW_CONTEXT__?.logoUris?.windsurf} 
+                                        src={getLogoUri('windsurf')} 
                                         alt="Windsurf" 
                                         className="platform-logo"
-                                        onError={(e) => {
-                                            console.error('Failed to load Windsurf logo:', (window as any).__WEBVIEW_CONTEXT__?.logoUris?.windsurf);
-                                            console.error('Image error event:', e);
-                                        }}
-                                        onLoad={() => console.log('Windsurf logo loaded successfully')}
                                     />
                                     <span>Windsurf</span>
                                 </button>
@@ -769,14 +749,9 @@ const DesignFrame: React.FC<DesignFrameProps> = ({
                                     onClick={(e) => handleCopyPrompt(e, 'claude-code')}
                                 >
                                     <img 
-                                        src={(window as any).__WEBVIEW_CONTEXT__?.logoUris?.claudeCode} 
+                                        src={getLogoUri('claudeCode')} 
                                         alt="Claude Code" 
                                         className="platform-logo"
-                                        onError={(e) => {
-                                            console.error('Failed to load Claude Code logo:', (window as any).__WEBVIEW_CONTEXT__?.logoUris?.claudeCode);
-                                            console.error('Image error event:', e);
-                                        }}
-                                        onLoad={() => console.log('Claude Code logo loaded successfully')}
                                     />
                                     <span>Claude Code</span>
                                 </button>
@@ -785,14 +760,9 @@ const DesignFrame: React.FC<DesignFrameProps> = ({
                                     onClick={(e) => handleCopyPrompt(e, 'lovable')}
                                 >
                                     <img 
-                                        src={(window as any).__WEBVIEW_CONTEXT__?.logoUris?.lovable} 
+                                        src={getLogoUri('lovable')} 
                                         alt="Lovable" 
                                         className="platform-logo"
-                                        onError={(e) => {
-                                            console.error('Failed to load Lovable logo:', (window as any).__WEBVIEW_CONTEXT__?.logoUris?.lovable);
-                                            console.error('Image error event:', e);
-                                        }}
-                                        onLoad={() => console.log('Lovable logo loaded successfully')}
                                     />
                                     <span>Lovable</span>
                                 </button>
@@ -801,14 +771,9 @@ const DesignFrame: React.FC<DesignFrameProps> = ({
                                     onClick={(e) => handleCopyPrompt(e, 'bolt')}
                                 >
                                     <img 
-                                        src={(window as any).__WEBVIEW_CONTEXT__?.logoUris?.bolt} 
+                                        src={getLogoUri('bolt')} 
                                         alt="Bolt" 
                                         className="platform-logo"
-                                        onError={(e) => {
-                                            console.error('Failed to load Bolt logo:', (window as any).__WEBVIEW_CONTEXT__?.logoUris?.bolt);
-                                            console.error('Image error event:', e);
-                                        }}
-                                        onLoad={() => console.log('Bolt logo loaded successfully')}
                                     />
                                     <span>Bolt</span>
                                 </button>

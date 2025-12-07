@@ -64,9 +64,9 @@ Instructions here (Click to play):
 [![Instruction video](v0.0.11.png)](https://youtu.be/KChmJMCDOB0?si=pvU0kNRO4GRWjsec&t=122)
 
 ## How to run local OpenAI compatible servers?
-1. Select open ai on Ai Model Provider
-2. Put anything in Openai Api Key input
-3. Add your OpenAi Url on the Openai Url input (example: http://127.0.0.1:1234/v1 for LM Studio)
+1. Select `openai` as the AI Model Provider
+2. Configure your API key in the unified `apiKey` setting (or set `SUPERDESIGN_API_KEY` environment variable)
+3. Configure your custom base URL in the unified `baseUrl` setting (example: http://127.0.0.1:1234/v1 for LM Studio)
 
 ## 📂 Where Are My Designs Stored?
 
